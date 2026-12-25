@@ -85,7 +85,7 @@ fun simplifyLine(line: List<LatLon>, minStepM: Double): List<LatLon> {
     return out
 }
 
-private data class Seg(
+internal data class Seg(
     val x: Double,
     val y: Double,
     val abx: Double,
@@ -95,83 +95,145 @@ private data class Seg(
     val start: Double,
 )
 
-private fun toXY(lat: Double, lon: Double, lat0: Double, lon0: Double): Pair<Double, Double> {
-    val mLon = 111_320.0 * cos(Math.toRadians(lat0)).coerceAtLeast(0.2)
-    return (lon - lon0) * mLon to (lat - lat0) * 111_320.0
-}
+/**
+ * Precomputed planar projection index for a planned route.
+ * Uses the route's midpoint latitude so long north-south trips have minimal east-west distortion,
+ * and avoids rebuilding segments on every GPS tick.
+ */
+class RouteIndex private constructor(
+    val line: List<LatLon>,
+    private val lat0: Double,
+    private val lon0: Double,
+    private val mLon: Double,
+    val minLat: Double,
+    val maxLat: Double,
+    val minLon: Double,
+    val maxLon: Double,
+    private val segs: List<Seg>,
+) {
+    private fun toX(lon: Double): Double = (lon - lon0) * mLon
+    private fun toY(lat: Double): Double = (lat - lat0) * 111_320.0
 
-private fun segments(line: List<LatLon>): List<Seg> {
-    val lat0 = line.first().lat
-    val lon0 = line.first().lon
-    val segs = ArrayList<Seg>(line.size)
-    var start = 0.0
-    var prev = toXY(line.first().lat, line.first().lon, lat0, lon0)
-    for (i in 1 until line.size) {
-        val next = toXY(line[i].lat, line[i].lon, lat0, lon0)
-        val abx = next.first - prev.first
-        val aby = next.second - prev.second
-        val ab2 = abx * abx + aby * aby
-        val len = sqrt(ab2)
-        segs.add(Seg(prev.first, prev.second, abx, aby, ab2, len, start))
-        start += len
-        prev = next
-    }
-    return segs
-}
+    /**
+     * Projects (lat, lon) onto the route. When [hintAlongM] is provided, prefers a nearby
+     * segment along the route so loops, U-turns, or overlapping overpasses do not cause
+     * progress to jump backwards or skip ahead to the return leg.
+     */
+    fun project(lat: Double, lon: Double, hintAlongM: Double? = null): Along {
+        if (line.isEmpty()) return Along(0.0, Double.POSITIVE_INFINITY)
+        if (line.size == 1) return Along(0.0, haversineM(lat, lon, line[0].lat, line[0].lon))
 
-private fun project(lat: Double, lon: Double, line: List<LatLon>, segs: List<Seg>): Along {
-    val lat0 = line.first().lat
-    val lon0 = line.first().lon
-    val p = toXY(lat, lon, lat0, lon0)
-    var bestOff = Double.POSITIVE_INFINITY
-    var bestAlong = 0.0
-    for (seg in segs) {
-        var t = 0.0
-        if (seg.ab2 > 0) {
-            t = ((p.first - seg.x) * seg.abx + (p.second - seg.y) * seg.aby) / seg.ab2
-            if (t < 0) t = 0.0 else if (t > 1) t = 1.0
+        val px = toX(lon)
+        val py = toY(lat)
+
+        if (hintAlongM != null) {
+            val minAlong = hintAlongM - 500.0
+            val maxAlong = hintAlongM + 5000.0
+            val local = projectRange(px, py, minAlong, maxAlong)
+            if (local.offM <= 450.0) return local
         }
-        val cx = seg.x + seg.abx * t
-        val cy = seg.y + seg.aby * t
-        val off = hypot(p.first - cx, p.second - cy)
-        if (off < bestOff) {
-            bestOff = off
-            bestAlong = seg.start + seg.len * t
+        return projectRange(px, py, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+    }
+
+    private fun projectRange(px: Double, py: Double, minAlong: Double, maxAlong: Double): Along {
+        var bestOff = Double.POSITIVE_INFINITY
+        var bestAlong = 0.0
+        for (seg in segs) {
+            val segEnd = seg.start + seg.len
+            if (segEnd < minAlong || seg.start > maxAlong) continue
+            var t = 0.0
+            if (seg.ab2 > 0) {
+                t = ((px - seg.x) * seg.abx + (py - seg.y) * seg.aby) / seg.ab2
+                if (t < 0.0) t = 0.0 else if (t > 1.0) t = 1.0
+            }
+            val cx = seg.x + seg.abx * t
+            val cy = seg.y + seg.aby * t
+            val off = hypot(px - cx, py - cy)
+            if (off < bestOff) {
+                bestOff = off
+                bestAlong = seg.start + seg.len * t
+            }
+        }
+        return Along(bestAlong, bestOff)
+    }
+
+    fun camerasAlong(
+        cameras: List<Camera>,
+        corridorM: Double,
+        includeRemoved: Boolean = false,
+    ): List<RouteHit> {
+        if (line.size < 2) return emptyList()
+        val padLat = (corridorM + 100.0) / 111_320.0
+        val cosAtMaxLat = cos(Math.toRadians(maxLat)).coerceAtLeast(0.2)
+        val padLon = padLat / cosAtMaxLat
+        val hits = ArrayList<RouteHit>()
+        for (camera in cameras) {
+            if (!includeRemoved && camera.status == "maybe-removed") continue
+            if (camera.lat < minLat - padLat || camera.lat > maxLat + padLat ||
+                camera.lon < minLon - padLon || camera.lon > maxLon + padLon
+            ) {
+                continue
+            }
+            val hit = project(camera.lat, camera.lon)
+            if (hit.offM <= corridorM) hits.add(RouteHit(camera, hit.alongM, hit.offM))
+        }
+        hits.sortBy { it.alongM }
+        return hits
+    }
+
+    companion object {
+        fun build(line: List<LatLon>): RouteIndex {
+            if (line.isEmpty()) {
+                return RouteIndex(line, 0.0, 0.0, 111_320.0, 0.0, 0.0, 0.0, 0.0, emptyList())
+            }
+            var minLat = line[0].lat
+            var maxLat = line[0].lat
+            var minLon = line[0].lon
+            var maxLon = line[0].lon
+            for (point in line) {
+                if (point.lat < minLat) minLat = point.lat
+                if (point.lat > maxLat) maxLat = point.lat
+                if (point.lon < minLon) minLon = point.lon
+                if (point.lon > maxLon) maxLon = point.lon
+            }
+            val lat0 = (minLat + maxLat) / 2.0
+            val lon0 = (minLon + maxLon) / 2.0
+            val mLon = 111_320.0 * cos(Math.toRadians(lat0)).coerceAtLeast(0.2)
+            val segs = ArrayList<Seg>(maxOf(0, line.size - 1))
+            if (line.size >= 2) {
+                var start = 0.0
+                var prevX = (line[0].lon - lon0) * mLon
+                var prevY = (line[0].lat - lat0) * 111_320.0
+                for (i in 1 until line.size) {
+                    val nextX = (line[i].lon - lon0) * mLon
+                    val nextY = (line[i].lat - lat0) * 111_320.0
+                    val abx = nextX - prevX
+                    val aby = nextY - prevY
+                    val ab2 = abx * abx + aby * aby
+                    val len = sqrt(ab2)
+                    segs.add(Seg(prevX, prevY, abx, aby, ab2, len, start))
+                    start += len
+                    prevX = nextX
+                    prevY = nextY
+                }
+            }
+            return RouteIndex(line, lat0, lon0, mLon, minLat, maxLat, minLon, maxLon, segs)
         }
     }
-    return Along(bestAlong, bestOff)
 }
 
-fun progressAlong(line: List<LatLon>, lat: Double, lon: Double): Along {
+fun progressAlong(line: List<LatLon>, lat: Double, lon: Double, hintAlongM: Double? = null): Along {
     if (line.isEmpty()) return Along(0.0, Double.POSITIVE_INFINITY)
     if (line.size == 1) return Along(0.0, haversineM(lat, lon, line[0].lat, line[0].lon))
-    return project(lat, lon, line, segments(line))
+    return RouteIndex.build(line).project(lat, lon, hintAlongM)
 }
 
-fun camerasAlongRoute(cameras: List<Camera>, line: List<LatLon>, corridorM: Double): List<RouteHit> {
+fun camerasAlongRoute(
+    cameras: List<Camera>,
+    line: List<LatLon>,
+    corridorM: Double,
+    includeRemoved: Boolean = false,
+): List<RouteHit> {
     if (line.size < 2) return emptyList()
-    var minLat = line[0].lat
-    var maxLat = line[0].lat
-    var minLon = line[0].lon
-    var maxLon = line[0].lon
-    for (point in line) {
-        if (point.lat < minLat) minLat = point.lat
-        if (point.lat > maxLat) maxLat = point.lat
-        if (point.lon < minLon) minLon = point.lon
-        if (point.lon > maxLon) maxLon = point.lon
-    }
-    val padLat = (corridorM + 80.0) / 111_320.0
-    val padLon = padLat / cos(Math.toRadians(line[0].lat)).coerceAtLeast(0.2)
-    val segs = segments(line)
-    val hits = ArrayList<RouteHit>()
-    for (camera in cameras) {
-        if (camera.status == "maybe-removed") continue
-        if (camera.lat < minLat - padLat || camera.lat > maxLat + padLat || camera.lon < minLon - padLon || camera.lon > maxLon + padLon) {
-            continue
-        }
-        val hit = project(camera.lat, camera.lon, line, segs)
-        if (hit.offM <= corridorM) hits.add(RouteHit(camera, hit.alongM, hit.offM))
-    }
-    hits.sortBy { it.alongM }
-    return hits
+    return RouteIndex.build(line).camerasAlong(cameras, corridorM, includeRemoved)
 }

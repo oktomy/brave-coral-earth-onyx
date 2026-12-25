@@ -27,6 +27,10 @@ type MapProps = {
 
 type Origin = { lat: number; lon: number };
 
+const SEARCH_INDEX = new Map<string, string>(
+  CAMERAS.map((camera) => [camera.id, cameraSearchText(camera)]),
+);
+
 function distanceKm(camera: Camera, origin: Origin): number {
   const earth = 6371;
   const p1 = (origin.lat * Math.PI) / 180;
@@ -68,7 +72,7 @@ function Home() {
       if (allowed && !allowed.has(camera.prefecture)) return false;
       if (kind !== "all" && camera.kind !== kind) return false;
       if (!showRemoved && camera.status === "maybe-removed") return false;
-      if (needle && !cameraSearchText(camera).includes(needle)) return false;
+      if (needle && !(SEARCH_INDEX.get(camera.id) ?? "").includes(needle)) return false;
       return true;
     });
     if (!origin) return list;
@@ -80,9 +84,16 @@ function Home() {
     setVisibleCount(40);
   }, [query, region, prefecture, kind, showRemoved]);
 
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
   const active = filtered.find((camera) => camera.id === activeId) ?? null;
-  const exportSet =
-    picked.length > 0 ? filtered.filter((camera) => picked.includes(camera.id)) : filtered;
+  const exportSet = useMemo(
+    () => (pickedSet.size > 0 ? filtered.filter((camera) => pickedSet.has(camera.id)) : filtered),
+    [filtered, pickedSet],
+  );
+  const helpContent = useMemo(() => {
+    if (!help) return "";
+    return help === "kml" ? toKml(exportSet) : toCsv(exportSet);
+  }, [help, exportSet]);
 
   const copyExport = async (format: "kml" | "csv") => {
     const filename = format === "kml" ? "japan-speed-cameras.kml" : "japan-speed-cameras.csv";
@@ -146,9 +157,13 @@ function Home() {
   };
 
   const selectVisible = () => {
-    const ids = filtered.map((camera) => camera.id);
-    const allOn = ids.every((id) => picked.includes(id));
-    setPicked(allOn ? picked.filter((id) => !ids.includes(id)) : [...new Set([...picked, ...ids])]);
+    const visibleIds = new Set(filtered.map((camera) => camera.id));
+    const allOn = filtered.length > 0 && filtered.every((camera) => pickedSet.has(camera.id));
+    setPicked(
+      allOn
+        ? picked.filter((id) => !visibleIds.has(id))
+        : [...new Set([...picked, ...visibleIds])],
+    );
   };
 
   const locate = () => {
@@ -172,7 +187,7 @@ function Home() {
   }, []);
 
   const visibleAllPicked =
-    filtered.length > 0 && filtered.every((camera) => picked.includes(camera.id));
+    filtered.length > 0 && filtered.every((camera) => pickedSet.has(camera.id));
 
   return (
     <main className="min-h-dvh bg-bg text-fg lg:flex lg:h-dvh lg:flex-col lg:overflow-hidden">
@@ -293,7 +308,7 @@ function Home() {
             <ul className="flex-1">
               {filtered.slice(0, visibleCount).map((camera) => {
                 const selected = active?.id === camera.id;
-                const checked = picked.includes(camera.id);
+                const checked = pickedSet.has(camera.id);
                 const km = origin ? distanceKm(camera, origin) : null;
                 return (
                   <li key={camera.id} className={selected ? "bg-surface-2" : "bg-bg"}>
@@ -407,12 +422,12 @@ function Home() {
                 >
                   再存一次
                 </button>
-                {((help === "kml" ? toKml(exportSet) : toCsv(exportSet)).length > 120_000) ? (
+                {helpContent.length > 120_000 ? (
                   <p className="mt-2 text-sm text-muted">筆數很多，不在畫面上展開全文。請按複製全部，或直接下載。</p>
                 ) : (
                 <textarea
                   readOnly
-                  value={help === "kml" ? toKml(exportSet) : toCsv(exportSet)}
+                  value={helpContent}
                   onFocus={(event) => event.currentTarget.select()}
                   className="mt-2 h-28 w-full resize-y rounded-lg border border-line bg-surface p-2 font-mono text-xs"
                 />
@@ -463,9 +478,13 @@ function Detail({ camera }: { camera: Camera }) {
           type="button"
           className="min-h-11 rounded-lg border border-line px-3"
           onClick={() => {
-            void navigator.clipboard.writeText(coord).then(() => {
-              setCopied(true);
-            });
+            void navigator.clipboard
+              ?.writeText(coord)
+              .then(() => {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 2000);
+              })
+              .catch(() => {});
           }}
         >
           {copied ? "已複製座標" : coord}

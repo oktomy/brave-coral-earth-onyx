@@ -2,6 +2,7 @@ package tw.oktomy.jpspeed
 
 import android.content.Context
 import org.json.JSONArray
+import java.util.concurrent.Executors
 
 data class Camera(
     val id: String,
@@ -14,6 +15,7 @@ data class Camera(
     val lat: Double,
     val lon: Double,
     val status: String,
+    val direction: String = "",
 )
 
 private val PREF = mapOf(
@@ -80,36 +82,63 @@ fun Camera.placeLabel(): String {
 
 fun Camera.kindLabel(): String = KIND[kind] ?: kind
 
+fun Camera.directionLabel(): String {
+    val trimmed = direction.trim()
+    return if (trimmed.isEmpty() || trimmed == "未標示") "" else trimmed
+}
+
 object Cameras {
+    private val loader = Executors.newSingleThreadExecutor()
+
     @Volatile
     var all: List<Camera> = emptyList()
         private set
 
+    @Volatile
+    private var byIdMap: Map<String, Camera> = emptyMap()
+
     @Synchronized
-    fun load(context: Context) {
-        if (all.isNotEmpty()) return
-        val text = context.assets.open("cameras.json").bufferedReader().use { it.readText() }
+    fun load(context: Context): List<Camera> {
+        if (all.isNotEmpty()) return all
+        val text = context.applicationContext.assets.open("cameras.json").bufferedReader().use { it.readText() }
         val arr = JSONArray(text)
         val list = ArrayList<Camera>(arr.length())
+        val map = HashMap<String, Camera>(arr.length())
         for (i in 0 until arr.length()) {
             val item = arr.getJSONObject(i)
-            list.add(
-                Camera(
-                    id = item.getString("id"),
-                    name = item.optString("name"),
-                    prefecture = item.optString("prefecture"),
-                    city = item.optString("city"),
-                    road = item.optString("road"),
-                    kind = item.optString("kind"),
-                    limitKph = if (item.isNull("limitKph")) null else item.getInt("limitKph"),
-                    lat = item.getDouble("lat"),
-                    lon = item.getDouble("lon"),
-                    status = item.optString("status"),
-                ),
+            val cam = Camera(
+                id = item.getString("id"),
+                name = item.optString("name"),
+                prefecture = item.optString("prefecture"),
+                city = item.optString("city"),
+                road = item.optString("road"),
+                kind = item.optString("kind"),
+                limitKph = if (item.isNull("limitKph")) null else item.getInt("limitKph"),
+                lat = item.getDouble("lat"),
+                lon = item.getDouble("lon"),
+                status = item.optString("status"),
+                direction = item.optString("direction"),
             )
+            list.add(cam)
+            map[cam.id] = cam
         }
+        byIdMap = map
         all = list
+        return list
     }
 
-    fun byId(id: String): Camera? = all.find { it.id == id }
+    fun loadAsync(context: Context, onLoaded: (List<Camera>) -> Unit = {}) {
+        val current = all
+        if (current.isNotEmpty()) {
+            onLoaded(current)
+            return
+        }
+        val appContext = context.applicationContext
+        loader.execute {
+            val loaded = load(appContext)
+            onLoaded(loaded)
+        }
+    }
+
+    fun byId(id: String): Camera? = byIdMap[id] ?: all.find { it.id == id }
 }

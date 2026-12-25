@@ -3,7 +3,7 @@ import {
   KIND_LABEL,
   PREFECTURE_LABEL,
   type Camera,
-} from "@/data/cameras";
+} from "../data/camera-labels.ts";
 
 function xml(value: string): string {
   const amp = String.fromCharCode(38);
@@ -31,12 +31,16 @@ export function cameraDescription(camera: Camera): string {
     .join("\n");
 }
 
+function cdata(value: string): string {
+  return value.replaceAll("]]>", "]]]]><![CDATA[>");
+}
+
 export function toKml(cameras: Camera[]): string {
   const marks = cameras
     .map(
       (camera) => `    <Placemark>
       <name>${xml(camera.name)}</name>
-      <description><![CDATA[${cameraDescription(camera)}]]></description>
+      <description><![CDATA[${cdata(cameraDescription(camera))}]]></description>
       <Point><coordinates>${camera.lon},${camera.lat},0</coordinates></Point>
     </Placemark>`,
     )
@@ -53,22 +57,21 @@ ${marks}
 `;
 }
 
-function csvCell(value: string): string {
-  if (/[",\n]/.test(value)) return `"${value.replaceAll('"', '""')}"`;
-  return value;
+function csvCell(value: string, guardFormula = false): string {
+  const safe = guardFormula && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) return `"${safe.replaceAll('"', '""')}"`;
+  return safe;
 }
 
 export function toCsv(cameras: Camera[]): string {
   const header = ["Name", "Description", "Latitude", "Longitude"];
   const lines = cameras.map((camera) =>
     [
-      camera.name,
-      cameraDescription(camera).replaceAll("\n", " / "),
-      camera.lat.toFixed(6),
-      camera.lon.toFixed(6),
-    ]
-      .map(csvCell)
-      .join(","),
+      csvCell(camera.name, true),
+      csvCell(cameraDescription(camera).replaceAll(/\r?\n/g, " / "), true),
+      csvCell(camera.lat.toFixed(6), false),
+      csvCell(camera.lon.toFixed(6), false),
+    ].join(","),
   );
   return `\uFEFF${header.join(",")}\n${lines.join("\n")}\n`;
 }

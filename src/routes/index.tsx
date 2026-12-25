@@ -114,7 +114,9 @@ function WarnPage() {
   const demoCam = useRef<Camera | null>(null);
   const minDist = useRef(Infinity);
   const audioRef = useRef<AudioContext | null>(null);
-  const lastSpoken = useRef({ key: "", at: 0 });
+  const announcedRef = useRef<Map<string, { rank: number; lat: number; lon: number; at: number }>>(new Map());
+  const closingFloatRef = useRef(false);
+  const planAbortRef = useRef<AbortController | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const pipWinRef = useRef<Window | null>(null);
@@ -167,11 +169,34 @@ function WarnPage() {
     watchId.current = null;
   };
 
+  const cleanupFloatMedia = () => {
+    const pip = pipWinRef.current;
+    pipWinRef.current = null;
+    if (pip && !pip.closed) pip.close();
+    const video = videoRef.current;
+    videoRef.current = null;
+    if (video) {
+      video.onleavepictureinpicture = null;
+      if (document.pictureInPictureElement === video) {
+        void document.exitPictureInPicture().catch(() => {});
+      }
+      const stream = video.srcObject as MediaStream | null;
+      stream?.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
+      video.remove();
+    }
+    canvasRef.current = null;
+  };
+
   useEffect(() => {
     return () => {
       stopDemo();
       stopGps();
+      planAbortRef.current?.abort();
+      closingFloatRef.current = true;
+      cleanupFloatMedia();
       window.speechSynthesis?.cancel();
+      void audioRef.current?.close().catch(() => {});
     };
   }, []);
 
@@ -237,14 +262,30 @@ function WarnPage() {
   }, [floatKind]);
 
   useEffect(() => {
-    if (!primary || !stage || mode === "idle") return;
-    const key = `${primary.camera.id}:${stage}`;
+    if (!live || mode === "idle") return;
     const now = Date.now();
-    if (lastSpoken.current.key === key && now - lastSpoken.current.at < 8000) return;
-    lastSpoken.current = { key, at: now };
+    const resetRadius = Math.max(settings.radiusM + 350, 1500);
+    for (const [id, entry] of announcedRef.current.entries()) {
+      if (now - entry.at > 10 * 60 * 1000 || haversineM(live.lat, live.lon, entry.lat, entry.lon) > resetRadius) {
+        announcedRef.current.delete(id);
+      }
+    }
+    if (!primary || !stage) return;
+    const rank = stage === "near" ? 3 : stage === "mid" ? 2 : 1;
+    const prev = announcedRef.current.get(primary.camera.id);
+    if (prev && rank <= prev.rank) {
+      prev.at = now;
+      return;
+    }
+    announcedRef.current.set(primary.camera.id, {
+      rank,
+      lat: primary.camera.lat,
+      lon: primary.camera.lon,
+      at: now,
+    });
     if (settings.beep) playTone(audioRef.current, stage);
     if (settings.voice) speak(voiceText(primary, stage));
-  }, [primary, stage, mode, settings.beep, settings.voice]);
+  }, [live, primary, stage, mode, settings.radiusM, settings.beep, settings.voice]);
 
   const ensureAudio = () => {
     if (audioRef.current) {
@@ -260,6 +301,8 @@ function WarnPage() {
   const startGps = () => {
     ensureAudio();
     stopDemo();
+    stopGps();
+    announcedRef.current.clear();
     setDemoName("");
     if (!navigator.geolocation) {
       setGeoNote("這支瀏覽器沒有定位。請改用試跑。");
@@ -279,14 +322,17 @@ function WarnPage() {
           pos.coords.heading == null || Number.isNaN(pos.coords.heading) ? null : pos.coords.heading;
         if (prev && prev.source === "gps") {
           const dt = (pos.timestamp - prev.ts) / 1000;
-          if (dt > 0.4 && dt < 15) {
+          if (dt > 0.5 && dt < 15) {
             const moved = haversineM(prev.lat, prev.lon, nextLat, nextLon);
-            if (speedKph == null) speedKph = (moved / dt) * 3.6;
-            if (heading == null && moved > 8) {
+            const acc = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 15;
+            const gate = Math.max(8, acc * 0.8);
+            if (speedKph == null && acc <= 25) speedKph = moved >= gate ? (moved / dt) * 3.6 : 0;
+            if (heading == null && moved >= Math.max(10, gate)) {
               heading = (initialBearing(prev.lat, prev.lon, nextLat, nextLon) + 360) % 360;
             }
           }
         }
+        if (speedKph != null && speedKph < 3) speedKph = 0;
         const next: Live = {
           lat: nextLat,
           lon: nextLon,
@@ -335,7 +381,7 @@ function WarnPage() {
     setDemoName(`${camera.road}・${camera.name}`);
     setGeoNote("");
     setMode("demo");
-    lastSpoken.current = { key: "", at: 0 };
+    announcedRef.current.clear();
     timer.current = window.setInterval(() => {
       const target = demoCam.current;
       const prev = liveRef.current;
@@ -372,18 +418,17 @@ function WarnPage() {
   };
 
   const stopFloat = () => {
-    const pip = pipWinRef.current;
-    pipWinRef.current = null;
-    if (pip && !pip.closed) pip.close();
-    const video = videoRef.current;
-    if (video && document.pictureInPictureElement === video) {
-      void document.exitPictureInPicture().catch(() => {});
-    }
+    closingFloatRef.current = true;
+    cleanupFloatMedia();
     setFloatKind("off");
+    window.setTimeout(() => {
+      closingFloatRef.current = false;
+    }, 300);
   };
 
   const startFloat = () => {
     ensureAudio();
+    closingFloatRef.current = false;
     const docPip = (
       window as unknown as {
         documentPictureInPicture?: {
@@ -400,6 +445,7 @@ function WarnPage() {
           paintPipDocument(pip, hudRef.current);
           pip.addEventListener("pagehide", () => {
             pipWinRef.current = null;
+            if (closingFloatRef.current) return;
             setFloatKind("dock");
             setFloatNote("小窗已關閉。還能用分割畫面：這個警示在上，Google 地圖在下。");
           });
@@ -423,6 +469,7 @@ function WarnPage() {
       if (!video.parentNode) document.body.appendChild(video);
       videoRef.current = video;
       video.onleavepictureinpicture = () => {
+        if (closingFloatRef.current) return;
         setFloatKind("dock");
         setFloatNote("小窗已關閉。還能用分割畫面：這個警示在上，Google 地圖在下。");
       };
@@ -476,13 +523,18 @@ function WarnPage() {
       return;
     }
     const origin = { lat: live.lat, lon: live.lon };
+    planAbortRef.current?.abort();
+    const controller = new AbortController();
+    planAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
     setPlanning(true);
     setPlanNote("正在找目的地…");
     void (async () => {
       try {
-        const placeRes = await fetch(photonSearchUrl(query));
+        const placeRes = await fetch(photonSearchUrl(query), { signal: controller.signal });
         if (!placeRes.ok) throw new Error("place");
         const place = pickPlace(await placeRes.json());
+        if (controller.signal.aborted) return;
         if (!place) {
           setDestination(null);
           setPlannedLine(null);
@@ -491,9 +543,10 @@ function WarnPage() {
         }
         setDestination(place);
         setPlanNote("正在計算路線…");
-        const routeRes = await fetch(osrmRouteUrl(origin, place));
+        const routeRes = await fetch(osrmRouteUrl(origin, place), { signal: controller.signal });
         if (!routeRes.ok) throw new Error("route");
         const route = readRoute(await routeRes.json());
+        if (controller.signal.aborted) return;
         if (!route) {
           setPlannedLine(null);
           setPlanNote("這段開車路線沒有算出來。仍可按「用 Google 地圖導航」。");
@@ -506,9 +559,13 @@ function WarnPage() {
         });
         setPlanNote("");
       } catch {
+        if (planAbortRef.current !== controller) return;
         setPlanNote("路線服務沒有回應。警示仍依你的前方繼續響，導航可改按 Google 地圖。");
       } finally {
-        setPlanning(false);
+        window.clearTimeout(timeoutId);
+        if (planAbortRef.current === controller) {
+          setPlanning(false);
+        }
       }
     })();
   };

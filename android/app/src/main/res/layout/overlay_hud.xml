@@ -28,6 +28,7 @@
             android:id="@+id/overlay_smaller"
             android:layout_width="36dp"
             android:layout_height="36dp"
+            android:contentDescription="縮小"
             android:gravity="center"
             android:text="－"
             android:textColor="@color/fg"
@@ -38,10 +39,22 @@
             android:id="@+id/overlay_larger"
             android:layout_width="36dp"
             android:layout_height="36dp"
+            android:contentDescription="放大"
             android:gravity="center"
             android:text="＋"
             android:textColor="@color/fg"
             android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/overlay_close"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="關閉小窗"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="@color/fg"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 

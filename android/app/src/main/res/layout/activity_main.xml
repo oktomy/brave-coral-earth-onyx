@@ -12,9 +12,10 @@
         android:padding="16dp">
 
         <TextView
+            android:id="@+id/camera_count"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="日本全國・2,666 處"
+            android:text="日本全國・載入中…"
             android:textColor="@color/amber"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -122,7 +123,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="小窗按住可拖到別的位置，＋ － 可放大縮小。位置和大小會記住。"
+            android:text="小窗按住可拖移，＋ － 調整大小，✕ 可關閉小窗而不中斷語音警示。"
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -150,7 +151,7 @@
             android:layout_marginTop="10dp"
             android:background="@drawable/card"
             android:hint="目的地，例如 高松站、金刀比羅宮"
-            android:imeOptions="actionDone"
+            android:imeOptions="actionSearch"
             android:inputType="text"
             android:paddingHorizontal="12dp"
             android:textColor="@color/fg"
@@ -252,23 +253,54 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/ahead"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/btn_amber"
-            android:text="只報前方"
-            android:textAllCaps="false"
-            android:textColor="@color/ink"
-            android:textSize="15sp" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/ahead"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_amber"
+                android:text="只報前方"
+                android:textAllCaps="false"
+                android:textColor="@color/ink"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/voice"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_amber"
+                android:text="語音開"
+                android:textAllCaps="false"
+                android:textColor="@color/ink"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/beep"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_amber"
+                android:text="提示音開"
+                android:textAllCaps="false"
+                android:textColor="@color/ink"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:paddingBottom="12dp"
-            android:text="不是警察官方清單。多數點是公開地圖針尖，大約差一百到兩百公尺。限速是公布值，不是拍照門檻。請看路。關掉警示或劃掉通知就不會再響。"
+            android:text="不是警察官方清單。多數點是公開地圖針尖，大約差一百到兩百公尺。限速是公布值，不是拍照門檻。請看路。可在通知列點「停止警示」快速關閉。"
             android:textColor="@color/muted"
             android:textSize="13sp" />
     </LinearLayout>

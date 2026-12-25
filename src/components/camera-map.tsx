@@ -46,6 +46,7 @@ export function CameraMap({ cameras, activeId, onSelect }: Props) {
   useEffect(() => {
     if (!host.current || mapRef.current) return;
     const map = L.map(host.current, {
+      preferCanvas: true,
       zoomControl: false,
       attributionControl: true,
     }).setView([36.2, 138.2], 5);
