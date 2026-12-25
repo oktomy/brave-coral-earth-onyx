@@ -7,8 +7,8 @@ One repository, two projects: this website, and the Android app “Japan Speed N
 
 ## 請幫忙測試　Please test it
 
-Android 8 以上可以直接裝 [v1.1 APK](https://github.com/oktomy/brave-coral-earth-onyx/releases/tag/v1.1)。用了之後請開 [Issue](https://github.com/oktomy/brave-coral-earth-onyx/issues/new/choose) 回報。不需要會寫程式。  
-Android 8 or newer can install the [v1.1 APK](https://github.com/oktomy/brave-coral-earth-onyx/releases/tag/v1.1). After you try it, open an [Issue](https://github.com/oktomy/brave-coral-earth-onyx/issues/new/choose). You do not need to write code.
+Android 8 以上可以直接裝 [v1.2 APK](https://github.com/oktomy/brave-coral-earth-onyx/releases/tag/v1.2)。用了之後請開 [Issue](https://github.com/oktomy/brave-coral-earth-onyx/issues/new/choose) 回報。不需要會寫程式。  
+Android 8 or newer can install the [v1.2 APK](https://github.com/oktomy/brave-coral-earth-onyx/releases/tag/v1.2). After you try it, open an [Issue](https://github.com/oktomy/brave-coral-earth-onyx/issues/new/choose). You do not need to write code.
 
 網站目前沒有公開網址。會下原始碼的人才能在自己的電腦跑。iPhone 不能裝這個 APK。  
 There is no public website address yet. Only someone who can run the source can open the site. iPhones cannot install this APK.
@@ -138,7 +138,7 @@ This is not a Play Store app. It installs on Android 8 or newer. From 1.1, the f
 <tr>
 <td valign="top">
 
-1. 打開 [Releases](https://github.com/oktomy/brave-coral-earth-onyx/releases)，下載 `jp-speed-nav-1.1.apk`。
+1. 打開 [Releases](https://github.com/oktomy/brave-coral-earth-onyx/releases)，下載 `jp-speed-nav-1.2.apk`。
 2. 在手機打開該檔。若系統詢問，允許這次安裝。
 3. 若手機拒絕蓋過舊版，先移除舊的「日本測速導航」再裝。
 4. 允許定位和通知，按「開始警示」。人在日本、App 開著才會在路上響。
@@ -151,7 +151,7 @@ This is not a Play Store app. It installs on Android 8 or newer. From 1.1, the f
 </td>
 <td valign="top">
 
-1. Open [Releases](https://github.com/oktomy/brave-coral-earth-onyx/releases) and download `jp-speed-nav-1.1.apk`.
+1. Open [Releases](https://github.com/oktomy/brave-coral-earth-onyx/releases) and download `jp-speed-nav-1.2.apk`.
 2. Open the file on the phone. If Android asks, allow this install.
 3. If the phone refuses to replace an older copy, remove the old “日本測速導航” app and install again.
 4. Allow location and notifications, then tap Start warning. You need to be in Japan, with the app running, for it to alert on the road.
